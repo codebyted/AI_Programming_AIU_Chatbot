@@ -1,5 +1,7 @@
 import os
+import re
 import textwrap
+from pathlib import Path
 from typing import List, Tuple
 
 import pdfplumber
@@ -10,11 +12,31 @@ import streamlit as st
 # CONFIGURATION
 # =============================
 
-PDF_FOLDER = "data/PDF"   # Folder where your PDFs live
+APP_DIR = Path(__file__).resolve().parent
+
+# Folder where your PDFs live. Resolved next to app.py so the app works from any
+# working directory; override with the AIU_PDF_FOLDER environment variable.
+PDF_FOLDER = os.environ.get("AIU_PDF_FOLDER", str(APP_DIR / "data" / "PDF"))
 CHUNK_SIZE = 900          # Characters per chunk of PDF text
 MAX_CONTEXT_CHUNKS = 4    # How many chunks to feed into the LLM
-OLLAMA_URL = "http://localhost:11434/api/chat"
-OLLAMA_MODEL = "llama3:latest"  # using llama3:latest
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3:latest")
+
+# Common words ignored by the keyword search
+STOPWORDS = {
+    "the", "and", "for", "are", "was", "were", "what", "who", "how", "when",
+    "where", "which", "why", "with", "that", "this", "from", "about", "does",
+    "can", "will", "have", "has", "there", "their", "your", "you", "any",
+    "into", "out", "our", "not", "but", "all", "tell",
+}
+
+
+def folder_label(folder: str) -> str:
+    """Short folder name for the UI: relative to app.py when possible."""
+    try:
+        return Path(folder).resolve().relative_to(APP_DIR).as_posix()
+    except ValueError:
+        return folder
 
 
 # =============================
@@ -30,7 +52,7 @@ def load_pdfs(folder_path: str) -> List[Tuple[str, str]]:
     if not os.path.isdir(folder_path):
         return documents
 
-    for filename in os.listdir(folder_path):
+    for filename in sorted(os.listdir(folder_path)):
         if filename.lower().endswith(".pdf"):
             full_path = os.path.join(folder_path, filename)
             try:
@@ -86,7 +108,12 @@ def search_index(query: str, index: List[Tuple[str, str]]):
     if not query:
         return []
 
-    query_words = [w for w in query.split() if len(w) > 2]
+    # Strip punctuation ("students?" -> "students") and skip filler words that
+    # appear in almost every chunk and would drown out the real keywords.
+    query_words = [
+        w for w in re.findall(r"[a-z0-9]+", query)
+        if len(w) > 2 and w not in STOPWORDS
+    ]
     if not query_words:
         return []
 
@@ -177,6 +204,7 @@ def generate_answer(query: str, index: List[Tuple[str, str]], use_llm: bool) -> 
     - Search for relevant PDF chunks.
     - If use_llm: feed them to the LLM with strict instructions.
       If LLM fails, fall back to strict chunk answer.
+    - If not use_llm: return the matching PDF text directly.
     """
     matches = search_index(query, index)
 
@@ -186,13 +214,15 @@ def generate_answer(query: str, index: List[Tuple[str, str]], use_llm: bool) -> 
             "Try using different words that might appear in the documents."
         )
 
+    if not use_llm:
+        return build_strict_answer_from_chunks(matches)
+
     # Build context text for the LLM
     context_pieces = []
     for doc_name, chunk in matches:
         context_pieces.append(f"Document: {doc_name}\n{chunk}")
     context_text = "\n\n-----\n\n".join(context_pieces)
 
-    # Always use LLM now
     try:
         llm_answer = call_ollama_llm(query, context_text)
         return llm_answer
@@ -382,7 +412,7 @@ def main():
         st.markdown("### 📂 Documents")
         if doc_names:
             st.markdown(
-                f"<div class='aiu-doc-badge'><strong>{len(doc_names)}</strong> PDF(s) loaded from <code>{PDF_FOLDER}</code></div>",
+                f"<div class='aiu-doc-badge'><strong>{len(doc_names)}</strong> PDF(s) loaded from <code>{folder_label(PDF_FOLDER)}</code></div>",
                 unsafe_allow_html=True,
             )
             st.markdown("")
@@ -390,7 +420,7 @@ def main():
                 st.markdown(f"- {name}")
         else:
             st.markdown(
-                "<div class='aiu-doc-badge'>No PDFs found. Add files to the folder and refresh.</div>",
+                f"<div class='aiu-doc-badge'>No PDFs found in <code>{folder_label(PDF_FOLDER)}</code>. Add files to the folder and refresh.</div>",
                 unsafe_allow_html=True,
             )
 
