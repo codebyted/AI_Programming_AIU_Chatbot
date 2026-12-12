@@ -171,6 +171,30 @@ data/PDF/
 2. Restart or refresh the app
 3. PDFs are automatically indexed in the background
 
+The AIU Student Handbook (July 2022) is already included in `data/PDF/`, so the app
+works right after cloning.
+
+---
+
+## ⚙️ Configuration (optional)
+
+Set these environment variables to change the defaults:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AIU_PDF_FOLDER` | `data/PDF` next to `app.py` | Folder the PDFs are read from |
+| `OLLAMA_URL` | `http://localhost:11434/api/chat` | Ollama chat endpoint |
+| `OLLAMA_MODEL` | `llama3:latest` | Model name passed to Ollama |
+
+---
+
+## 🧪 Tests
+
+```bash
+pip install pytest
+pytest
+```
+
 ---
 
 ## 🔍 Retrieval Logic (Important)
